@@ -1,0 +1,6 @@
+{
+  "name": "SpendSphere",
+  "description": "Shared financial intelligence platform for Indian families and friends to track personal and group expenses, analyze habits, and simulate financial impact.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
