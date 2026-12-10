@@ -12,6 +12,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { useDemoSession } from '../context/DemoSessionContext';
 import {
   createGroup,
   createGroupInvitation,
@@ -116,6 +117,7 @@ export function FamilyHubPage({
   onOpenAddSharedExpense,
   onEditSharedExpense,
 }: FamilyHubPageProps) {
+  const demo = useDemoSession();
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [activeGroup, setActiveGroup] = useState<ExpenseGroup | null>(null);
   const [members, setMembers] = useState<GroupMemberRecord[]>([]);
@@ -168,6 +170,12 @@ export function FamilyHubPage({
     [memberships, selectedGroupId]
   );
 
+  // Reset per-group UI state only when the selected group changes
+  useEffect(() => {
+    setAnalyticsFilters(createDefaultGroupFilters());
+    setConfirmLeave(false);
+  }, [selectedGroupId]);
+
   // Subscribe to selected group's details, members, shared expenses, and owner invites
   useEffect(() => {
     if (!user || !selectedGroupId) {
@@ -180,10 +188,22 @@ export function FamilyHubPage({
       return;
     }
 
+    if (demo.isDemoActive && demo.workspace) {
+      setActiveGroup(demo.workspace.groups[selectedGroupId] ?? null);
+      setMembers(demo.workspace.membersByGroup[selectedGroupId] ?? []);
+      setGroupExpenses(demo.workspace.groupExpensesByGroup[selectedGroupId] ?? []);
+      setInvitations(
+        activeMembership?.role === 'owner'
+          ? demo.workspace.invitationsByGroup[selectedGroupId] ?? []
+          : []
+      );
+      setGroupLoading(false);
+      setGroupError(demo.demoError);
+      return;
+    }
+
     setGroupLoading(true);
     setGroupError(null);
-    setAnalyticsFilters(createDefaultGroupFilters());
-    setConfirmLeave(false);
 
     const handleErr = (error: Error) => {
       setGroupError(error.message);
@@ -229,7 +249,14 @@ export function FamilyHubPage({
       unsubExpenses();
       if (unsubInvites) unsubInvites();
     };
-  }, [user?.uid, selectedGroupId, activeMembership?.role]);
+  }, [
+    user?.uid,
+    selectedGroupId,
+    activeMembership?.role,
+    demo.isDemoActive,
+    demo.workspace,
+    demo.demoError,
+  ]);
 
   const callerMemberRecord = useMemo(
     () => members.find((m) => m.userId === user?.uid) ?? null,
@@ -282,6 +309,11 @@ export function FamilyHubPage({
   const handleCreateGroup = async (input: GroupFormInput) => {
     if (!user) return;
     setActionError(null);
+    if (demo.isDemoActive) {
+      const newId = demo.createDemoGroup(input);
+      setSelectedGroupId(newId);
+      return;
+    }
     const newId = await createGroup(user.uid, settings.displayName, input);
     setSelectedGroupId(newId);
   };
@@ -289,12 +321,21 @@ export function FamilyHubPage({
   const handleUpdateGroup = async (input: GroupFormInput) => {
     if (!activeGroup) return;
     setActionError(null);
+    if (demo.isDemoActive) {
+      demo.updateDemoGroupSettings(activeGroup.id, input);
+      return;
+    }
     await updateGroupSettings(activeGroup.id, members, input);
   };
 
   const handleJoinGroup = async (token: string) => {
     if (!user) return;
     setActionError(null);
+    if (demo.isDemoActive) {
+      throw new Error(
+        'Joining external groups via invite token requires signing in with a real account. Exit Demo Mode to join a real group.'
+      );
+    }
     const joined = await joinGroupWithInvitation(
       {
         uid: user.uid,
@@ -316,6 +357,10 @@ export function FamilyHubPage({
     if (!activeGroup) return;
     setActionError(null);
     try {
+      if (demo.isDemoActive) {
+        demo.updateDemoMemberRole(activeGroup.id, targetUserId, nextRole);
+        return;
+      }
       await updateMemberRole(activeGroup.id, targetUserId, nextRole, {
         name: activeGroup.name,
         kind: activeGroup.kind,
@@ -331,6 +376,11 @@ export function FamilyHubPage({
     if (!activeGroup) return;
     setActionError(null);
     try {
+      if (demo.isDemoActive) {
+        demo.removeDemoMember(activeGroup.id, targetUserId);
+        setConfirmRemoveMemberId(null);
+        return;
+      }
       await removeGroupMember(activeGroup.id, targetUserId);
       setConfirmRemoveMemberId(null);
     } catch (error) {
@@ -344,6 +394,11 @@ export function FamilyHubPage({
     if (!user || !activeGroup) return;
     setActionError(null);
     try {
+      if (demo.isDemoActive) {
+        demo.leaveDemoGroup(activeGroup.id);
+        setConfirmLeave(false);
+        return;
+      }
       await leaveGroup(user.uid, activeGroup.id);
       setConfirmLeave(false);
     } catch (error) {
@@ -357,6 +412,11 @@ export function FamilyHubPage({
     if (!activeGroup) return;
     setActionError(null);
     try {
+      if (demo.isDemoActive) {
+        demo.deleteDemoSharedExpense(activeGroup.id, expenseId);
+        setConfirmDeleteExpenseId(null);
+        return;
+      }
       await deleteSharedGroupExpense(activeGroup.id, expenseId);
       setConfirmDeleteExpenseId(null);
     } catch (error) {
@@ -369,6 +429,12 @@ export function FamilyHubPage({
   const handleRevokeInvite = async (token: string) => {
     setActionError(null);
     try {
+      if (demo.isDemoActive) {
+        if (activeGroup) {
+          demo.revokeDemoInvitation(activeGroup.id, token);
+        }
+        return;
+      }
       await revokeGroupInvitation(token);
     } catch (error) {
       setActionError(
@@ -1407,14 +1473,19 @@ export function FamilyHubPage({
             isOpen={inviteModalOpen}
             onClose={() => setInviteModalOpen(false)}
             group={activeGroup}
-            onCreateInvite={(options) =>
-              createGroupInvitation(
+            onCreateInvite={(options) => {
+              if (demo.isDemoActive && activeGroup) {
+                return Promise.resolve(
+                  demo.createDemoInvitation(activeGroup, options)
+                );
+              }
+              return createGroupInvitation(
                 user.uid,
                 settings.displayName,
                 activeGroup!,
                 options
-              )
-            }
+              );
+            }}
           />
         </>
       )}
@@ -1442,6 +1513,7 @@ export function FamilyHubPage({
               emailVerified: user.emailVerified,
               alreadyMemberGroupIds: memberships.map((m) => m.groupId),
             }}
+            isLocalDemo={demo.isDemoActive}
             onJoinGroup={handleJoinGroup}
           />
         </>

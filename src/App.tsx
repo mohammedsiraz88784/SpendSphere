@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { INITIAL_SETTINGS } from './data/illustrativeData';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import {
+  DemoSessionProvider,
+  useDemoSession,
+} from './context/DemoSessionContext';
 import { auth } from './firebase/config';
 import {
   createPersonalExpense,
@@ -25,6 +29,7 @@ import type {
   UserGroupMembership,
   ViewStatus,
 } from './types/finance';
+import { isDemoAccountEmail } from './utils/demoIdentity';
 import { extractInviteToken } from './utils/groupValidation';
 import { AppShell } from './components/layout/AppShell';
 import {
@@ -114,6 +119,7 @@ function SpendSphereWorkspace() {
     refreshUserState,
     clearAuthMessages,
   } = useAuth();
+  const demo = useDemoSession();
 
   const initialLocation = useMemo(() => parseHashLocation(), []);
   const [activeRoute, setActiveRoute] = useState<RouteId>(initialLocation.route);
@@ -151,19 +157,20 @@ function SpendSphereWorkspace() {
   }, []);
 
   const uid = user?.uid ?? null;
+  const isDemoLocal = demo.isDemoActive && !uid;
 
-  // Automatically close auth modal once authenticated
+  // Automatically close auth modal once authenticated or demo mode starts
   useEffect(() => {
-    if (uid && authModalOpen) {
+    if ((uid || isDemoLocal) && authModalOpen) {
       setAuthModalOpen(false);
     }
-  }, [uid, authModalOpen]);
+  }, [uid, isDemoLocal, authModalOpen]);
 
   // Bootstrap owner profile & subscribe to owner-scoped personal expenses + group memberships
   useEffect(() => {
     if (!authReady) return;
 
-    const activeFirebaseUser = auth.currentUser;
+    const activeFirebaseUser = auth?.currentUser ?? null;
     if (!uid || !activeFirebaseUser) {
       setExpenses([]);
       setMemberships([]);
@@ -257,18 +264,18 @@ function SpendSphereWorkspace() {
   }, []);
 
   const handleOpenAddExpense = useCallback(() => {
-    if (!uid) {
+    if (!uid && !isDemoLocal) {
       handleOpenAuthModal();
       return;
     }
     setEditingTarget(null);
     setDefaultExpenseGroupId(null);
     setExpenseModalOpen(true);
-  }, [uid, handleOpenAuthModal]);
+  }, [uid, isDemoLocal, handleOpenAuthModal]);
 
   const handleOpenAddSharedExpense = useCallback(
     (groupId: string) => {
-      if (!uid) {
+      if (!uid && !isDemoLocal) {
         handleOpenAuthModal();
         return;
       }
@@ -276,7 +283,7 @@ function SpendSphereWorkspace() {
       setDefaultExpenseGroupId(groupId);
       setExpenseModalOpen(true);
     },
-    [uid, handleOpenAuthModal]
+    [uid, isDemoLocal, handleOpenAuthModal]
   );
 
   const handleOpenEditPrivateExpense = useCallback((expense: PersonalExpense) => {
@@ -299,6 +306,30 @@ function SpendSphereWorkspace() {
       payload: ExpenseFormSubmitPayload,
       target: EditableExpenseTarget
     ) => {
+      if (isDemoLocal) {
+        if (target?.kind === 'private') {
+          demo.updateDemoPersonalExpense(target.expense.id, payload.draft);
+          return;
+        }
+        if (target?.kind === 'group') {
+          demo.updateDemoSharedExpense(
+            target.expense.groupId,
+            target.expense.id,
+            payload.draft
+          );
+          return;
+        }
+        if (payload.targetType === 'group') {
+          if (!payload.selectedGroupId) {
+            throw new Error('Please choose which group to share this expense with.');
+          }
+          demo.addDemoSharedExpense(payload.selectedGroupId, payload.draft);
+          return;
+        }
+        demo.addDemoPersonalExpense(payload.draft);
+        return;
+      }
+
       if (!uid) {
         throw new Error('Please sign in before saving an expense.');
       }
@@ -336,11 +367,15 @@ function SpendSphereWorkspace() {
         );
       }
     },
-    [uid, settings.displayName]
+    [uid, isDemoLocal, demo, settings.displayName]
   );
 
   const handleDeletePrivateExpense = useCallback(
     async (expenseId: string) => {
+      if (isDemoLocal) {
+        demo.deleteDemoPersonalExpense(expenseId);
+        return;
+      }
       if (!uid) {
         throw new Error('Please sign in to delete expenses.');
       }
@@ -354,7 +389,7 @@ function SpendSphereWorkspace() {
         );
       }
     },
-    [uid]
+    [uid, isDemoLocal, demo]
   );
 
   const handleClearPendingInviteToken = useCallback(() => {
@@ -366,6 +401,10 @@ function SpendSphereWorkspace() {
 
   const handleUpdateSettings = useCallback(
     async (next: AppSettings) => {
+      if (isDemoLocal) {
+        demo.updateDemoSettings(next);
+        return;
+      }
       const previousDisplayName = settings.displayName;
       setSettings(next);
       if (uid) {
@@ -396,14 +435,37 @@ function SpendSphereWorkspace() {
         }
       }
     },
-    [uid, settings.displayName, memberships]
+    [uid, isDemoLocal, demo, settings.displayName, memberships]
   );
 
   const handleResetPreviewData = useCallback(() => {
     setViewStatusOverride('ready');
-  }, []);
+    if (isDemoLocal) {
+      demo.resetDemoSession();
+    }
+  }, [isDemoLocal, demo]);
 
-  const isAuthenticated = Boolean(uid);
+  const handleExitDemoOrSignOut = useCallback(() => {
+    if (isDemoLocal) {
+      setViewStatusOverride('ready');
+      demo.exitDemoMode();
+      return;
+    }
+    void signOutUser();
+  }, [isDemoLocal, demo, signOutUser]);
+
+  const isAuthenticated = Boolean(uid) || isDemoLocal;
+  const isDemoAccount = isDemoAccountEmail(user?.email) || isDemoLocal;
+
+  const effectiveExpenses =
+    isDemoLocal && demo.workspace ? demo.workspace.personalExpenses : expenses;
+  const effectiveMemberships =
+    isDemoLocal && demo.workspace ? demo.workspace.memberships : memberships;
+  const effectiveSettings =
+    isDemoLocal && demo.workspace ? demo.workspace.settings : settings;
+  const effectiveDataLoading = isDemoLocal ? false : dataLoading;
+  const effectiveMembershipsLoading = isDemoLocal ? false : membershipsLoading;
+  const effectiveDataError = isDemoLocal ? demo.demoError : dataError;
 
   const authUserSummary = useMemo(
     () =>
@@ -413,9 +475,11 @@ function SpendSphereWorkspace() {
             email: user.email,
             emailVerified: user.emailVerified,
           }
-        : null,
+        : isDemoLocal
+          ? demo.demoUser
+          : null,
     // userRevision ensures refreshed emailVerified/profile metadata propagates without spreading Firebase User
-    [user, userRevision]
+    [user, userRevision, isDemoLocal, demo.demoUser]
   );
 
   const renderActivePage = () => {
@@ -423,13 +487,13 @@ function SpendSphereWorkspace() {
       case 'dashboard':
         return (
           <DashboardPage
-            expenses={expenses}
-            memberships={memberships}
-            settings={settings}
+            expenses={effectiveExpenses}
+            memberships={effectiveMemberships}
+            settings={effectiveSettings}
             isAuthenticated={isAuthenticated}
             authReady={authReady}
-            dataLoading={dataLoading}
-            dataError={dataError}
+            dataLoading={effectiveDataLoading}
+            dataError={effectiveDataError}
             viewStatusOverride={viewStatusOverride}
             onRetryData={handleRetryData}
             onNavigate={handleNavigate}
@@ -440,12 +504,12 @@ function SpendSphereWorkspace() {
       case 'transactions':
         return (
           <TransactionsPage
-            expenses={expenses}
-            settings={settings}
+            expenses={effectiveExpenses}
+            settings={effectiveSettings}
             isAuthenticated={isAuthenticated}
             authReady={authReady}
-            dataLoading={dataLoading}
-            dataError={dataError}
+            dataLoading={effectiveDataLoading}
+            dataError={effectiveDataError}
             viewStatusOverride={viewStatusOverride}
             onRetryData={handleRetryData}
             onOpenAddExpense={handleOpenAddExpense}
@@ -458,9 +522,9 @@ function SpendSphereWorkspace() {
           <FamilyHubPage
             user={authUserSummary}
             authReady={authReady}
-            settings={settings}
-            memberships={memberships}
-            membershipsLoading={membershipsLoading}
+            settings={effectiveSettings}
+            memberships={effectiveMemberships}
+            membershipsLoading={effectiveMembershipsLoading}
             viewStatusOverride={viewStatusOverride}
             pendingInviteToken={pendingInviteToken}
             onClearPendingInviteToken={handleClearPendingInviteToken}
@@ -471,12 +535,12 @@ function SpendSphereWorkspace() {
       case 'analytics':
         return (
           <AnalyticsPage
-            expenses={expenses}
-            settings={settings}
+            expenses={effectiveExpenses}
+            settings={effectiveSettings}
             isAuthenticated={isAuthenticated}
             authReady={authReady}
-            dataLoading={dataLoading}
-            dataError={dataError}
+            dataLoading={effectiveDataLoading}
+            dataError={effectiveDataError}
             viewStatusOverride={viewStatusOverride}
             onRetryData={handleRetryData}
             onOpenAddExpense={handleOpenAddExpense}
@@ -487,9 +551,9 @@ function SpendSphereWorkspace() {
           <BudgetsPage
             user={authUserSummary}
             authReady={authReady}
-            personalExpenses={expenses}
-            memberships={memberships}
-            settings={settings}
+            personalExpenses={effectiveExpenses}
+            memberships={effectiveMemberships}
+            settings={effectiveSettings}
             viewStatus={viewStatusOverride}
             onRefresh={handleRetryData}
             onSignIn={handleOpenAuthModal}
@@ -500,25 +564,27 @@ function SpendSphereWorkspace() {
           <SimulatorPage
             user={authUserSummary}
             authReady={authReady}
-            personalExpenses={expenses}
-            memberships={memberships}
-            settings={settings}
+            personalExpenses={effectiveExpenses}
+            memberships={effectiveMemberships}
+            settings={effectiveSettings}
             onSignIn={handleOpenAuthModal}
           />
         );
       case 'settings':
         return (
           <SettingsPage
-            settings={settings}
+            settings={effectiveSettings}
             viewStatus={viewStatusOverride}
             isAuthenticated={isAuthenticated}
-            userEmail={user?.email ?? null}
-            emailVerified={Boolean(user?.emailVerified)}
+            isDemoAccount={isDemoAccount}
+            isLocalDemoSession={isDemoLocal}
+            userEmail={authUserSummary?.email ?? null}
+            emailVerified={Boolean(authUserSummary?.emailVerified)}
             authBusy={authBusy}
             authNotice={authNotice}
             authError={authError}
             onSignIn={handleOpenAuthModal}
-            onSignOut={() => void signOutUser()}
+            onSignOut={handleExitDemoOrSignOut}
             onResendVerification={resendVerificationEmail}
             onRefreshAccountStatus={refreshUserState}
             onUpdateSettings={handleUpdateSettings}
@@ -536,13 +602,17 @@ function SpendSphereWorkspace() {
       <AppShell
         activeRoute={activeRoute}
         onNavigate={handleNavigate}
-        householdName={settings.householdName}
-        displayName={settings.displayName}
+        householdName={effectiveSettings.householdName}
+        displayName={effectiveSettings.displayName}
         isAuthenticated={isAuthenticated}
+        isDemoAccount={isDemoAccount}
+        isLocalDemoSession={isDemoLocal}
+        onResetDemo={isDemoLocal ? demo.resetDemoSession : undefined}
+        onExitDemo={isDemoLocal ? handleExitDemoOrSignOut : undefined}
         authReady={authReady}
         authBusy={authBusy}
         onSignIn={handleOpenAuthModal}
-        onSignOut={() => void signOutUser()}
+        onSignOut={handleExitDemoOrSignOut}
         onOpenAddExpense={handleOpenAddExpense}
       >
         {renderActivePage()}
@@ -557,7 +627,7 @@ function SpendSphereWorkspace() {
         }}
         editingTarget={editingTarget}
         defaultGroupId={defaultExpenseGroupId}
-        memberships={memberships}
+        memberships={effectiveMemberships}
         onSubmitExpense={handleSubmitExpense}
       />
 
@@ -577,7 +647,9 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <SpendSphereWorkspace />
+        <DemoSessionProvider>
+          <SpendSphereWorkspace />
+        </DemoSessionProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

@@ -1,8 +1,35 @@
+# Dependencies & build outputs
 node_modules/
 build/
 dist/
 coverage/
+
+# OS & logs
 .DS_Store
 *.log
-.env*
+firebase-debug.log
+firebase-debug.*.log
+firestore-debug.log
+ui-debug.log
+
+# Local environment files (never commit real secrets)
+.env
+.env.*
 !.env.example
+
+# Firebase local runtime config & admin/service-account credentials
+# Keep firebase-applet-config.json locally in AI Studio or configure VITE_FIREBASE_* in .env
+firebase-applet-config.json
+!firebase-applet-config.example.json
+.firebase/
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+*credentials*.json
+
+# Private keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks

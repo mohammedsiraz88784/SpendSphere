@@ -12,7 +12,7 @@ import type {
 export async function requestAiInsightExplanation(
   payload: AiExplanationPayload
 ): Promise<AiExplanationResponse> {
-  const currentUser = auth.currentUser;
+  const currentUser = auth?.currentUser ?? null;
   if (!currentUser) {
     throw new Error('Please sign in before requesting an AI explanation.');
   }

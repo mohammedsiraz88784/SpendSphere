@@ -482,7 +482,7 @@ describe('Phase 7: End-to-End QA, Data Quality & Security Hardening Suite', () =
     it('maps Firebase auth error codes without leaking internal project IDs or raw errors', () => {
       const opNotAllowed = mapFirebaseAuthError({ code: 'auth/operation-not-allowed' });
       expect(opNotAllowed).toContain('Email/Password sign-in');
-      expect(opNotAllowed).not.toMatch(/gleaming-shell/i);
+      expect(opNotAllowed).not.toMatch(/firebaseapp\.com|ai-studio-spendsphere/i);
 
       expect(mapFirebaseAuthError({ code: 'auth/invalid-credential' })).toContain(
         'Invalid email or password'

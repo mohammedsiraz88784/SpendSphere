@@ -16,6 +16,8 @@ interface SettingsPageProps {
   settings: AppSettings;
   viewStatus: ViewStatus;
   isAuthenticated: boolean;
+  isDemoAccount?: boolean;
+  isLocalDemoSession?: boolean;
   userEmail: string | null;
   emailVerified: boolean;
   authBusy: boolean;
@@ -34,6 +36,8 @@ export function SettingsPage({
   settings,
   viewStatus,
   isAuthenticated,
+  isDemoAccount = false,
+  isLocalDemoSession = false,
   userEmail,
   emailVerified,
   authBusy,
@@ -74,9 +78,11 @@ export function SettingsPage({
         householdName: formState.householdName.trim().slice(0, 80),
       });
       setSavedFeedback(
-        isAuthenticated
-          ? 'Preferences saved to your Firestore profile.'
-          : 'Preferences updated for this browser session.'
+        isLocalDemoSession
+          ? 'Preferences updated for this local demo session (no database writes).'
+          : isAuthenticated
+            ? 'Preferences saved to your Firestore profile.'
+            : 'Preferences updated for this browser session.'
       );
       window.setTimeout(() => setSavedFeedback(null), 3500);
     } catch (error) {
@@ -100,26 +106,49 @@ export function SettingsPage({
       <section className="bg-white border border-slate-200/90 rounded-xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Account & Authentication
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900">
+                Account & Authentication
+              </h2>
+              {isAuthenticated && isDemoAccount && (
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-800 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded">
+                  Demo Account
+                </span>
+              )}
+            </div>
             {isAuthenticated ? (
               <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                Signed in as{' '}
-                <strong className="font-medium text-slate-900">
-                  {userEmail ?? settings.displayName}
-                </strong>{' '}
-                ·{' '}
-                <span
-                  className={
-                    emailVerified
-                      ? 'font-medium text-emerald-700'
-                      : 'font-medium text-amber-700'
-                  }
-                >
-                  {emailVerified ? 'Email verified' : 'Email not yet verified'}
-                </span>
-                . Personal expenses are isolated under your UID in Firestore.
+                {isLocalDemoSession ? (
+                  <>
+                    Exploring local demo session as{' '}
+                    <strong className="font-medium text-slate-900">
+                      {settings.displayName} ({userEmail ?? 'demo-owner@demo.spendsphere.local'})
+                    </strong>
+                    . All demo data stays strictly in browser memory with zero reads or writes to
+                    real Firebase accounts or Cloud Firestore.
+                  </>
+                ) : (
+                  <>
+                    Signed in as{' '}
+                    <strong className="font-medium text-slate-900">
+                      {userEmail ?? settings.displayName}
+                    </strong>{' '}
+                    ·{' '}
+                    <span
+                      className={
+                        emailVerified
+                          ? 'font-medium text-emerald-700'
+                          : 'font-medium text-amber-700'
+                      }
+                    >
+                      {emailVerified ? 'Email verified' : 'Email not yet verified'}
+                    </span>
+                    .{' '}
+                    {isDemoAccount
+                      ? 'This fictional showcase account uses standard Firestore isolation and has zero access to real user records.'
+                      : 'Personal expenses are isolated under your UID in Firestore.'}
+                  </>
+                )}
               </p>
             ) : (
               <p className="mt-1 text-xs text-slate-600 leading-relaxed">
@@ -135,7 +164,7 @@ export function SettingsPage({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sign Out</span>
+              <span>{isLocalDemoSession ? 'Exit Demo' : 'Sign Out'}</span>
             </button>
           ) : (
             <button
@@ -150,7 +179,7 @@ export function SettingsPage({
           )}
         </div>
 
-        {isAuthenticated && !emailVerified && (
+        {isAuthenticated && !emailVerified && !isLocalDemoSession && (
           <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs text-slate-600 leading-relaxed">
               Verify your email address if you want to redeem email-restricted group invitations.

@@ -543,6 +543,7 @@ interface JoinGroupModalProps {
     emailVerified: boolean;
     alreadyMemberGroupIds: string[];
   };
+  isLocalDemo?: boolean;
   onJoinGroup: (token: string) => Promise<void>;
 }
 
@@ -551,6 +552,7 @@ export function JoinGroupModal({
   onClose,
   initialToken = '',
   caller,
+  isLocalDemo = false,
   onJoinGroup,
 }: JoinGroupModalProps) {
   const [rawInput, setRawInput] = useState(initialToken);
@@ -570,6 +572,12 @@ export function JoinGroupModal({
 
   const handleInspect = async (event?: React.FormEvent) => {
     if (event) event.preventDefault();
+    if (isLocalDemo) {
+      setError(
+        'Joining external groups via invite token is disabled in local Demo Mode so real Firestore records are never touched. Exit Demo Mode and sign in with a real account to redeem an invite.'
+      );
+      return;
+    }
     const token = extractInviteToken(rawInput);
     if (!token) {
       setError('Paste an invitation link or 32-character code.');
@@ -597,10 +605,10 @@ export function JoinGroupModal({
   };
 
   useEffect(() => {
-    if (isOpen && initialToken) {
+    if (isOpen && initialToken && !isLocalDemo) {
       void handleInspect();
     }
-  }, [isOpen, initialToken]);
+  }, [isOpen, initialToken, isLocalDemo]);
 
   const handleConfirmJoin = async () => {
     if (!previewInvite) return;

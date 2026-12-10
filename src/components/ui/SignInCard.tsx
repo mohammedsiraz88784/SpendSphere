@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Check, Lock, LogIn, Mail, UserPlus } from 'lucide-react';
+import { Check, Lock, LogIn, Mail, Play, UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useDemoSession } from '../../context/DemoSessionContext';
 
 type AuthMode = 'login' | 'register' | 'reset';
 
@@ -27,6 +28,7 @@ export function SignInCard({
     requestPasswordReset,
     clearAuthMessages,
   } = useAuth();
+  const { demoError, enterDemoMode, clearDemoError } = useDemoSession();
 
   const [mode, setMode] = useState<AuthMode>('login');
   const [fullName, setFullName] = useState('');
@@ -40,6 +42,7 @@ export function SignInCard({
     setMode(nextMode);
     setLocalError(null);
     clearAuthMessages();
+    clearDemoError();
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -84,7 +87,16 @@ export function SignInCard({
     }
   };
 
-  const displayedError = localError || authError;
+  const handleDemoClick = () => {
+    if (submittingRef.current || authBusy) return;
+    setLocalError(null);
+    clearAuthMessages();
+    clearDemoError();
+    const ok = enterDemoMode();
+    if (ok && onSuccess) onSuccess();
+  };
+
+  const displayedError = localError || authError || demoError;
 
   return (
     <div
@@ -137,9 +149,18 @@ export function SignInCard({
       {displayedError && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 leading-relaxed"
+          className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 leading-relaxed flex items-start justify-between gap-2"
         >
-          {displayedError}
+          <span>{displayedError}</span>
+          {demoError && (
+            <button
+              type="button"
+              onClick={clearDemoError}
+              className="text-[11px] font-semibold text-red-800 underline hover:text-red-950 shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          )}
         </div>
       )}
 
@@ -295,6 +316,21 @@ export function SignInCard({
         </svg>
         <span>Continue with Google</span>
       </button>
+
+      <div className="pt-1 space-y-1.5">
+        <button
+          type="button"
+          onClick={handleDemoClick}
+          disabled={authBusy}
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-amber-950 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+        >
+          <Play className="h-4 w-4 text-amber-700" aria-hidden="true" />
+          <span>Continue with Demo Account</span>
+        </button>
+        <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+          Explores realistic fictional Indian household data locally in your browser — no sign-up or database writes.
+        </p>
+      </div>
 
       <p className="text-[11px] text-slate-500 text-center leading-relaxed">
         Private expenses stay isolated under your UID. Shared expenses are only visible to the specific group you choose.

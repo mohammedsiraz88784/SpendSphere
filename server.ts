@@ -17,6 +17,19 @@ interface FirebaseAppletConfig {
 }
 
 function loadFirebaseWebApiKey(): string | null {
+  const envKey = (
+    process.env.FIREBASE_API_KEY ||
+    process.env.VITE_FIREBASE_API_KEY ||
+    ''
+  ).trim();
+  if (
+    envKey.length > 0 &&
+    !envKey.toUpperCase().startsWith('YOUR_') &&
+    !envKey.toUpperCase().startsWith('MY_')
+  ) {
+    return envKey;
+  }
+
   try {
     const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
     if (!fs.existsSync(configPath)) return null;

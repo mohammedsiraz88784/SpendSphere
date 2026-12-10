@@ -7,6 +7,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  RotateCcw,
   Settings,
   SlidersHorizontal,
   Users,
@@ -53,6 +54,10 @@ interface AppShellProps {
   householdName: string;
   displayName: string;
   isAuthenticated: boolean;
+  isDemoAccount?: boolean;
+  isLocalDemoSession?: boolean;
+  onResetDemo?: () => void;
+  onExitDemo?: () => void;
   authReady: boolean;
   authBusy: boolean;
   onSignIn: () => void;
@@ -67,6 +72,10 @@ export function AppShell({
   householdName,
   displayName,
   isAuthenticated,
+  isDemoAccount = false,
+  isLocalDemoSession = false,
+  onResetDemo,
+  onExitDemo,
   authReady,
   authBusy,
   onSignIn,
@@ -186,17 +195,29 @@ export function AppShell({
         ) : isAuthenticated ? (
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-900 truncate">{displayName}</p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <p className="text-xs font-semibold text-slate-900 truncate">{displayName}</p>
+                {isDemoAccount && (
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-800 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded shrink-0">
+                    Demo
+                  </span>
+                )}
+              </div>
               <p className="mt-0.5 text-xs text-slate-500 truncate">
-                {householdName} · Cloud synced
+                {householdName} ·{' '}
+                {isLocalDemoSession
+                  ? 'Local demo only'
+                  : isDemoAccount
+                    ? 'Fictional demo'
+                    : 'Cloud synced'}
               </p>
             </div>
             <button
               type="button"
               onClick={onSignOut}
               disabled={authBusy}
-              aria-label="Sign out"
-              title="Sign out"
+              aria-label={isLocalDemoSession ? 'Exit demo mode' : 'Sign out'}
+              title={isLocalDemoSession ? 'Exit demo mode' : 'Sign out'}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
@@ -296,6 +317,53 @@ export function AppShell({
             )}
           </div>
         </header>
+
+        {isAuthenticated && isDemoAccount && (
+          <div
+            role="status"
+            className="bg-amber-50 border-b border-amber-200/80 px-4 sm:px-6 lg:px-8 py-2 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>
+              {isLocalDemoSession ? (
+                <>
+                  <strong className="font-semibold">Demo Mode:</strong> Viewing fictional Indian
+                  household showcase data in an isolated local session — zero writes to Firestore or
+                  real user accounts.
+                </>
+              ) : (
+                <>
+                  <strong className="font-semibold">Demo Account:</strong> Viewing fictional Indian
+                  household showcase data. Standard Firebase permissions apply and changes stay
+                  isolated inside this demo account.
+                </>
+              )}
+            </span>
+            {isLocalDemoSession && (
+              <div className="flex items-center gap-2 shrink-0">
+                {onResetDemo && (
+                  <button
+                    type="button"
+                    onClick={onResetDemo}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-amber-950 bg-white border border-amber-300 hover:bg-amber-100 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    <span>Reset Demo</span>
+                  </button>
+                )}
+                {onExitDemo && (
+                  <button
+                    type="button"
+                    onClick={onExitDemo}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#132238] hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <LogOut className="h-3 w-3" aria-hidden="true" />
+                    <span>Exit Demo</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <main
           id="main-content"

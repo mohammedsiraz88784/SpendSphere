@@ -17,7 +17,12 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase/config';
+import {
+  auth,
+  firebaseConfigError,
+  googleProvider,
+  isFirebaseConfigured,
+} from '../firebase/config';
 import {
   mapFirebaseAuthError,
   validateLoginInput,
@@ -53,10 +58,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [userRevision, setUserRevision] = useState(0);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(
+    isFirebaseConfigured ? null : firebaseConfigError
+  );
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setUser(null);
+      setAuthReady(true);
+      return;
+    }
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setUserRevision((prev) => prev + 1);
@@ -66,11 +78,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearAuthMessages = useCallback(() => {
-    setAuthError(null);
+    setAuthError(isFirebaseConfigured ? null : firebaseConfigError);
     setAuthNotice(null);
   }, []);
 
   const signInWithGoogle = useCallback(async (): Promise<boolean> => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthError(
+        firebaseConfigError ??
+          'Firebase Authentication is not configured in this environment.'
+      );
+      return false;
+    }
     setAuthBusy(true);
     setAuthError(null);
     setAuthNotice(null);
@@ -87,6 +106,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const registerWithEmail = useCallback(
     async (fullName: string, email: string, password: string): Promise<boolean> => {
+      if (!isFirebaseConfigured || !auth) {
+        setAuthError(
+          firebaseConfigError ??
+            'Firebase Authentication is not configured in this environment.'
+        );
+        return false;
+      }
       const validation = validateRegistrationInput(fullName, email, password);
       if (!validation.ok) {
         setAuthError(validation.error);
@@ -128,6 +154,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loginWithEmail = useCallback(
     async (email: string, password: string): Promise<boolean> => {
+      if (!isFirebaseConfigured || !auth) {
+        setAuthError(
+          firebaseConfigError ??
+            'Firebase Authentication is not configured in this environment.'
+        );
+        return false;
+      }
       const validation = validateLoginInput(email, password);
       if (!validation.ok) {
         setAuthError(validation.error);
@@ -151,6 +184,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const requestPasswordReset = useCallback(async (email: string): Promise<boolean> => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthError(
+        firebaseConfigError ??
+          'Firebase Authentication is not configured in this environment.'
+      );
+      return false;
+    }
     const validation = validatePasswordResetInput(email);
     if (!validation.ok) {
       setAuthError(validation.error);
@@ -175,7 +215,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resendVerificationEmail = useCallback(async () => {
-    if (!auth.currentUser) return;
+    if (!isFirebaseConfigured || !auth?.currentUser) return;
     setAuthBusy(true);
     setAuthError(null);
     setAuthNotice(null);
@@ -190,7 +230,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshUserState = useCallback(async () => {
-    if (!auth.currentUser) return;
+    if (!isFirebaseConfigured || !auth?.currentUser) return;
     setAuthBusy(true);
     setAuthError(null);
     try {
@@ -205,6 +245,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOutUser = useCallback(async () => {
+    if (!isFirebaseConfigured || !auth) return;
     setAuthBusy(true);
     setAuthError(null);
     setAuthNotice(null);

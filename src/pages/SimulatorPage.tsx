@@ -11,6 +11,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { useDemoSession } from '../context/DemoSessionContext';
 import { subscribeGroupExpenses } from '../firebase/groupService';
 import {
   createSimulationScenario,
@@ -119,6 +120,7 @@ export function SimulatorPage({
   const [includeDraftInComparison, setIncludeDraftInComparison] =
     useState<boolean>(true);
 
+  const demo = useDemoSession();
   const uid = user?.uid ?? null;
 
   // Keep selectedGroupId valid if memberships change
@@ -147,6 +149,13 @@ export function SimulatorPage({
       return;
     }
 
+    if (demo.isDemoActive && demo.workspace) {
+      setGroupExpenses(demo.workspace.groupExpensesByGroup[selectedGroupId] ?? []);
+      setGroupExpensesLoading(false);
+      setGroupExpensesError(demo.demoError);
+      return;
+    }
+
     setGroupExpensesLoading(true);
     setGroupExpensesError(null);
 
@@ -163,7 +172,7 @@ export function SimulatorPage({
     );
 
     return () => unsubscribe();
-  }, [uid, scopeType, selectedGroupId]);
+  }, [uid, scopeType, selectedGroupId, demo.isDemoActive, demo.workspace, demo.demoError]);
 
   // Subscribe to owner-isolated saved scenarios in Firestore when authenticated
   useEffect(() => {
@@ -171,6 +180,13 @@ export function SimulatorPage({
       setSavedScenarios([]);
       setScenariosLoading(false);
       setScenariosError(null);
+      return;
+    }
+
+    if (demo.isDemoActive && demo.workspace) {
+      setSavedScenarios(demo.workspace.simulations);
+      setScenariosLoading(false);
+      setScenariosError(demo.demoError);
       return;
     }
 
@@ -190,7 +206,7 @@ export function SimulatorPage({
     );
 
     return () => unsubscribe();
-  }, [authReady, uid]);
+  }, [authReady, uid, demo.isDemoActive, demo.workspace, demo.demoError]);
 
   const activeGroupMembership = useMemo(
     () => memberships.find((m) => m.groupId === selectedGroupId) ?? null,
@@ -475,6 +491,28 @@ export function SimulatorPage({
       return;
     }
 
+    if (demo.isDemoActive) {
+      try {
+        const savedId = demo.saveDemoSimulation(
+          input,
+          !asNew && editingScenarioId ? editingScenarioId : undefined
+        );
+        setEditingScenarioId(savedId);
+        setComparedIds((prev) => (prev.includes(savedId) ? prev : [savedId, ...prev]));
+        setScenarioName(input.name);
+        setSaveFeedback(
+          !asNew && editingScenarioId
+            ? 'Updated saved scenario in this local demo session.'
+            : 'Scenario saved to this local demo session (no database writes).'
+        );
+      } catch (error) {
+        setSaveError(
+          error instanceof Error ? error.message : 'Unable to save demo scenario.'
+        );
+      }
+      return;
+    }
+
     setSaveBusy(true);
     try {
       if (!asNew && editingScenarioId) {
@@ -539,6 +577,16 @@ export function SimulatorPage({
     setSaveError(null);
     if (!uid) {
       setSessionPreviewScenarios((prev) => prev.filter((s) => s.id !== scenarioId));
+      setComparedIds((prev) => prev.filter((id) => id !== scenarioId));
+      setConfirmDeleteId(null);
+      return;
+    }
+
+    if (demo.isDemoActive) {
+      demo.deleteDemoSimulation(scenarioId);
+      if (editingScenarioId === scenarioId) {
+        setEditingScenarioId(null);
+      }
       setComparedIds((prev) => prev.filter((id) => id !== scenarioId));
       setConfirmDeleteId(null);
       return;

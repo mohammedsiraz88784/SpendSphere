@@ -21,6 +21,7 @@ import {
 } from '../components/budgets/GoalFormModal';
 import { SmartInsightsSection } from '../components/budgets/SmartInsightsSection';
 import { ErrorState, LoadingSkeleton } from '../components/ui/StateFeedback';
+import { useDemoSession } from '../context/DemoSessionContext';
 import {
   createGroupBudget,
   createGroupGoal,
@@ -174,6 +175,7 @@ export function BudgetsPage({
   onRefresh,
   onSignIn,
 }: BudgetsPageProps) {
+  const demo = useDemoSession();
   // 'personal' or a joined groupId
   const [selectedScopeId, setSelectedScopeId] = useState<string>('personal');
 
@@ -235,6 +237,22 @@ export function BudgetsPage({
       setGroupExpenses([]);
       setLoadingScopeData(false);
       setScopeError(null);
+      return;
+    }
+
+    if (demo.isDemoActive && demo.workspace) {
+      if (activeMembership) {
+        const groupId = activeMembership.groupId;
+        setBudgets(demo.workspace.groupBudgetsByGroup[groupId] ?? []);
+        setGoals(demo.workspace.groupGoalsByGroup[groupId] ?? []);
+        setGroupExpenses(demo.workspace.groupExpensesByGroup[groupId] ?? []);
+      } else {
+        setBudgets(demo.workspace.personalBudgets);
+        setGoals(demo.workspace.personalGoals);
+        setGroupExpenses([]);
+      }
+      setLoadingScopeData(false);
+      setScopeError(demo.demoError);
       return;
     }
 
@@ -350,7 +368,15 @@ export function BudgetsPage({
       cancelled = true;
       unsubscribers.forEach((fn) => fn());
     };
-  }, [authReady, uid, activeMembership, settings.displayName]);
+  }, [
+    authReady,
+    uid,
+    activeMembership,
+    settings.displayName,
+    demo.isDemoActive,
+    demo.workspace,
+    demo.demoError,
+  ]);
 
   const scopedExpenses = useMemo(
     () => (scopeType === 'group' ? groupExpenses : personalExpenses),
@@ -439,6 +465,17 @@ export function BudgetsPage({
   const handleSaveBudget = async (draft: BudgetFormDraft) => {
     if (!uid) throw new Error('Please sign in first.');
     setActionFeedback(null);
+    if (demo.isDemoActive) {
+      const groupId =
+        scopeType === 'group' && activeMembership ? activeMembership.groupId : null;
+      demo.saveDemoBudget(scopeType, groupId, draft, editingBudget?.id);
+      setActionFeedback(
+        editingBudget
+          ? `${scopeType === 'group' ? 'Group' : 'Personal'} budget updated in demo session.`
+          : `${scopeType === 'group' ? 'Group' : 'Personal'} monthly budget created in demo session.`
+      );
+      return;
+    }
     if (scopeType === 'group' && activeMembership) {
       if (editingBudget) {
         await updateGroupBudget(
@@ -466,6 +503,14 @@ export function BudgetsPage({
     setBusyDeleteId(budgetId);
     setActionFeedback(null);
     try {
+      if (demo.isDemoActive) {
+        const groupId =
+          scopeType === 'group' && activeMembership ? activeMembership.groupId : null;
+        demo.deleteDemoBudget(scopeType, groupId, budgetId);
+        setConfirmDeleteBudgetId(null);
+        setActionFeedback('Budget deleted from demo session.');
+        return;
+      }
       if (scopeType === 'group' && activeMembership) {
         await deleteGroupBudget(activeMembership.groupId, budgetId);
       } else {
@@ -483,6 +528,17 @@ export function BudgetsPage({
   const handleSaveGoal = async (draft: GoalFormDraft) => {
     if (!uid) throw new Error('Please sign in first.');
     setActionFeedback(null);
+    if (demo.isDemoActive) {
+      const groupId =
+        scopeType === 'group' && activeMembership ? activeMembership.groupId : null;
+      demo.saveDemoGoal(scopeType, groupId, draft, editingGoal?.id);
+      setActionFeedback(
+        editingGoal
+          ? `${scopeType === 'group' ? 'Group' : 'Personal'} goal updated in demo session.`
+          : `${scopeType === 'group' ? 'Group' : 'Personal'} savings goal created in demo session.`
+      );
+      return;
+    }
     if (scopeType === 'group' && activeMembership) {
       if (editingGoal) {
         await updateGroupGoal(activeMembership.groupId, editingGoal.id, draft);
@@ -529,6 +585,17 @@ export function BudgetsPage({
       notes: goal.notes ?? '',
     };
 
+    if (demo.isDemoActive) {
+      demo.saveDemoGoal(
+        goal.scopeType,
+        goal.scopeType === 'group' ? goal.groupId ?? null : null,
+        draft,
+        goal.id
+      );
+      setActionFeedback(`Updated progress for "${goal.name}" in demo session.`);
+      return;
+    }
+
     if (goal.scopeType === 'group' && goal.groupId) {
       await updateGroupGoal(goal.groupId, goal.id, draft);
     } else {
@@ -542,6 +609,16 @@ export function BudgetsPage({
     setBusyDeleteId(goal.id);
     setActionFeedback(null);
     try {
+      if (demo.isDemoActive) {
+        demo.deleteDemoGoal(
+          goal.scopeType,
+          goal.scopeType === 'group' ? goal.groupId ?? null : null,
+          goal.id
+        );
+        setConfirmDeleteGoalId(null);
+        setActionFeedback(`Goal "${goal.name}" deleted from demo session.`);
+        return;
+      }
       if (goal.scopeType === 'group' && goal.groupId) {
         await deleteGroupGoal(goal.groupId, goal.id);
       } else {
@@ -815,7 +892,7 @@ export function BudgetsPage({
         monthLabel={insightsBundle.monthContext.monthLabel}
         insights={insightsBundle.insights}
         aiPayload={aiPayload}
-        canRequestAi={Boolean(user)}
+        canRequestAi={Boolean(user) && !demo.isDemoActive}
         hasAnyData={
           insightsBundle.currentMonthTotalMinor > 0 ||
           evaluatedBudgets.length > 0 ||
